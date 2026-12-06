@@ -1,0 +1,9 @@
+{
+  "name": "Safe Travel",
+  "short_name": "Safe Travel",
+  "description": "Mobile-first journey planner with live traffic, weather risk scoring, and road advisories.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A192F",
+  "theme_color": "#0A192F"
+}
