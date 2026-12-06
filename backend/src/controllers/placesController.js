@@ -224,3 +224,122 @@ export async function getPlaceDetails(req, res, next) {
     next(err);
   }
 }
+
+export async function postAutocomplete(req, res, next) {
+  try {
+    const input = z
+      .object({
+        query: z.string().min(2).max(120),
+        lat: z.number().min(-90).max(90).optional(),
+        lng: z.number().min(-180).max(180).optional(),
+      })
+      .parse(req.body);
+
+    if (!env.googleMapsServerKey) {
+      return sendSuccess(res, { suggestions: [], simulated: true });
+    }
+
+    const body = {
+      input: input.query,
+      includedRegionCodes: ['pk'],
+      ...(typeof input.lat === 'number' && typeof input.lng === 'number'
+        ? {
+            locationBias: {
+              circle: {
+                center: { latitude: input.lat, longitude: input.lng },
+                radius: 50000.0,
+              },
+            },
+          }
+        : {}),
+    };
+
+    const resApi = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': env.googleMapsServerKey,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!resApi.ok) {
+      throw new AppError(502, 'UPSTREAM_FAILED', 'Google Places autocomplete failed.');
+    }
+
+    const json = await resApi.json();
+    const suggestions = (json.suggestions || [])
+      .map((s) => s.placePrediction)
+      .filter(Boolean)
+      .map((p) => ({
+        placeId: p.placeId,
+        mainText: p.structuredFormat?.mainText?.text || p.text?.text || 'Place',
+        secondaryText: p.structuredFormat?.secondaryText?.text || '',
+        fullText: p.text?.text || '',
+      }));
+
+    return sendSuccess(res, { suggestions });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getReverseGeocode(req, res, next) {
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+      throw new AppError(400, 'INVALID_INPUT', 'Valid lat and lng are required.');
+    }
+
+    const fallback = `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+    if (!env.googleMapsServerKey) {
+      return sendSuccess(res, { label: fallback });
+    }
+
+    // Use Places API (New) searchNearby to find nearest road/landmark if Geocoding API isn't enabled on server key
+    try {
+      const geoRes = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(env.googleMapsServerKey)}`
+      );
+      const geoJson = await geoRes.json();
+      if (geoJson.status === 'OK' && geoJson.results?.[0]?.formatted_address) {
+        return sendSuccess(res, { label: geoJson.results[0].formatted_address });
+      }
+    } catch {
+      // ignore and try Places fallback
+    }
+
+    try {
+      const nearbyRes = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': env.googleMapsServerKey,
+          'X-Goog-FieldMask': 'places.displayName,places.shortFormattedAddress',
+        },
+        body: JSON.stringify({
+          locationRestriction: {
+            circle: { center: { latitude: lat, longitude: lng }, radius: 500.0 },
+          },
+          maxResultCount: 1,
+        }),
+      });
+      if (nearbyRes.ok) {
+        const nearbyJson = await nearbyRes.json();
+        const p = nearbyJson.places?.[0];
+        if (p) {
+          return sendSuccess(res, {
+            label: p.shortFormattedAddress || p.displayName?.text || fallback,
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    return sendSuccess(res, { label: fallback });
+  } catch (err) {
+    next(err);
+  }
+}

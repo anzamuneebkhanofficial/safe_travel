@@ -7,7 +7,7 @@ import {
   postConditions,
 } from '../controllers/infoController.js';
 import { createTrip, getTrip, updateTrip, deleteTrip } from '../controllers/tripsController.js';
-import { postNearbyPlaces, postAlongRoutePlaces, getPlaceDetails } from '../controllers/placesController.js';
+import { postNearbyPlaces, postAlongRoutePlaces, getPlaceDetails, postAutocomplete, getReverseGeocode } from '../controllers/placesController.js';
 import { getReports, postReport, postReportVote } from '../controllers/reportsController.js';
 import { createShare, getShare, patchShare, deleteShare } from '../controllers/sharesController.js';
 import {
@@ -42,6 +42,8 @@ apiRouter.post('/trips', readsLimiter, createTrip);
 apiRouter.get('/trips/:id', readsLimiter, getTrip);
 apiRouter.put('/trips/:id', readsLimiter, updateTrip);
 apiRouter.delete('/trips/:id', readsLimiter, deleteTrip);
+apiRouter.post('/places/autocomplete', readsLimiter, postAutocomplete);
+apiRouter.get('/places/reverse', readsLimiter, getReverseGeocode);
 apiRouter.post('/places/nearby', readsLimiter, postNearbyPlaces);
 apiRouter.post('/places/along-route', readsLimiter, postAlongRoutePlaces);
 apiRouter.get('/places/:placeId', readsLimiter, getPlaceDetails);

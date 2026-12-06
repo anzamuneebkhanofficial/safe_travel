@@ -2,115 +2,72 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
-import { ArrowLeft, MapPin, Search, Clock, Trash2 } from 'lucide-react';
+import { ArrowLeft, MapPin, Search, Clock, Trash2, Navigation } from 'lucide-react';
+import { toast } from 'sonner';
 import { useTripStore } from '../../stores/useTripStore';
+import { useGeolocation } from '../../hooks/useGeolocation';
+import { apiRequest } from '../../services/apiClient';
 import { Button, Card } from '../../components/ui/Primitives';
 import { SafeMap } from '../../components/map/SafeMap';
-
-const QUICK_PLACES = [
-  { label: 'Lahore (Liberty)', point: { lat: 31.5112, lng: 74.3425 } },
-  { label: 'Islamabad (Zero Point)', point: { lat: 33.6844, lng: 73.0479 } },
-  { label: 'Rawalpindi (Saddar)', point: { lat: 33.5973, lng: 73.0479 } },
-  { label: 'Karachi (Clifton)', point: { lat: 24.8138, lng: 67.0299 } },
-  { label: 'Murree (Mall Road)', point: { lat: 33.907, lng: 73.3943 } },
-  { label: 'Multan (Cantt)', point: { lat: 30.1984, lng: 71.4687 } },
-];
-
-function AutocompleteList({ query, onSelect }) {
-  const placesLib = useMapsLibrary('places');
-  const [predictions, setPredictions] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (!placesLib || trimmed.length < 3) {
-      setPredictions([]);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const sessionToken = new placesLib.AutocompleteSessionToken();
-        const { suggestions } =
-          await placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-            input: trimmed,
-            includedRegionCodes: ['pk'],
-            sessionToken,
-          });
-        if (!cancelled) {
-          setPredictions(suggestions || []);
-        }
-      } catch {
-        if (!cancelled) setPredictions([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 300);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [placesLib, query]);
-
-  if (query.trim().length < 3) return null;
-
-  return (
-    <Card className="space-y-1.5">
-      <div className="text-xs font-semibold text-[#64FFDA]">
-        {loading ? 'Searching Google Places…' : 'Google Places suggestions'}
-      </div>
-      {!loading && predictions.length === 0 ? (
-        <p className="text-xs text-[#8892B0] py-2">
-          No Google suggestions. Try a different spelling or tap the map below.
-        </p>
-      ) : (
-        predictions.map((s) => {
-          const pred = s.placePrediction;
-          if (!pred) return null;
-          const mainText = pred.mainText?.text || pred.text?.text || 'Place';
-          const fullText = pred.text?.text || mainText;
-          return (
-            <button
-              key={pred.placeId}
-              type="button"
-              onClick={() =>
-                onSelect({
-                  label: mainText,
-                  point: { placeId: pred.placeId },
-                })
-              }
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-[#0A192F] flex items-center gap-3 text-left text-sm text-[#E6F1FF] cursor-pointer"
-            >
-              <MapPin className="w-4 h-4 text-[#64FFDA] shrink-0" />
-              <div className="min-w-0">
-                <div className="font-medium truncate">{mainText}</div>
-                <div className="text-xs text-[#8892B0] truncate">{fullText}</div>
-              </div>
-            </button>
-          );
-        })
-      )}
-    </Card>
-  );
-}
 
 function SearchContent() {
   const router = useRouter();
   const params = useSearchParams();
   const target = params.get('target') || 'destination';
 
-  const { setOrigin, setDestination, addStop, recents, addRecent, clearRecents } = useTripStore();
-  const [query, setQuery] = useState('');
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY;
+  const {
+    origin,
+    setOrigin,
+    setDestination,
+    addStop,
+    recents,
+    addRecent,
+    clearRecents,
+  } = useTripStore();
 
-  const filteredPresets =
-    query.trim().length >= 3
-      ? QUICK_PLACES.filter((p) => p.label.toLowerCase().includes(query.toLowerCase()))
-      : QUICK_PLACES;
+  const { locate, locating } = useGeolocation();
+  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(null);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      setSearchError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      setSearchError(null);
+      try {
+        const res = await apiRequest('/places/autocomplete', {
+          method: 'POST',
+          body: {
+            query: trimmed,
+            ...(origin?.point?.lat ? { lat: origin.point.lat, lng: origin.point.lng } : {}),
+          },
+          signal: controller.signal,
+          timeoutMs: 8000,
+        });
+        setSuggestions(res?.suggestions || []);
+      } catch (err) {
+        if (err.code !== 'TIMEOUT' && err.name !== 'AbortError') {
+          setSearchError(err.message || 'Search failed.');
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 250);
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [query, origin?.point?.lat, origin?.point?.lng]);
 
   function selectPlace(place) {
     addRecent(place);
@@ -120,42 +77,93 @@ function SearchContent() {
     router.push('/plan');
   }
 
-  function handleMapPick(latLng) {
-    selectPlace({
-      label: `Pinned (${latLng.lat.toFixed(4)}, ${latLng.lng.toFixed(4)})`,
-      point: { lat: latLng.lat, lng: latLng.lng },
-    });
+  async function handleUseGps() {
+    const res = await locate();
+    if (res) {
+      selectPlace({ label: res.label, point: res.point });
+    } else {
+      toast.error('Could not get GPS location.');
+    }
+  }
+
+  async function handleMapPick(latLng) {
+    let label = `Pinned (${latLng.lat.toFixed(4)}, ${latLng.lng.toFixed(4)})`;
+    try {
+      const rev = await apiRequest(`/places/reverse?lat=${latLng.lat}&lng=${latLng.lng}`);
+      if (rev?.label) label = rev.label;
+    } catch {
+      // fallback to coordinates
+    }
+    selectPlace({ label, point: { lat: latLng.lat, lng: latLng.lng } });
   }
 
   return (
     <main className="min-h-dvh max-w-2xl mx-auto px-4 py-6 space-y-5">
-      <header className="flex items-center gap-3">
-        <Button variant="secondary" onClick={() => router.back()} aria-label="Go back">
-          <ArrowLeft className="w-4 h-4" />
-        </Button>
-        <div>
-          <h1 className="text-xl font-bold text-[#E6F1FF]">
-            {target === 'origin' ? 'Select start' : target === 'stop' ? 'Add stop' : 'Select destination'}
-          </h1>
-          <p className="text-xs text-[#8892B0]">Search any city, street, or tap on the map</p>
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" onClick={() => router.back()} aria-label="Go back">
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+          <div>
+            <h1 className="text-xl font-bold text-[#E6F1FF]">
+              {target === 'origin' ? 'Select start' : target === 'stop' ? 'Add stop' : 'Select destination'}
+            </h1>
+            <p className="text-xs text-[#8892B0]">Live Google Places search across Pakistan</p>
+          </div>
         </div>
+        <Button variant="secondary" onClick={handleUseGps} disabled={locating}>
+          <Navigation className="w-4 h-4 text-[#64FFDA]" />
+          {locating ? 'Locating…' : 'GPS'}
+        </Button>
       </header>
 
       <div className="relative">
         <Search className="w-4 h-4 text-[#8892B0] absolute left-4 top-1/2 -translate-y-1/2" />
         <input
           type="text"
+          autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search any place in Pakistan (3+ chars)…"
+          placeholder="Search any place (e.g. UET Lahore, Liberty, Gulberg)…"
           className="w-full min-h-[48px] pl-11 pr-4 rounded-full bg-[#172A45] border border-[#8892B0]/25 text-sm text-[#E6F1FF] placeholder:text-[#8892B0] focus:outline-none focus:border-[#64FFDA]"
         />
       </div>
 
-      {apiKey && (
-        <APIProvider apiKey={apiKey}>
-          <AutocompleteList query={query} onSelect={selectPlace} />
-        </APIProvider>
+      {query.trim().length >= 2 && (
+        <Card className="space-y-1.5">
+          <div className="text-xs font-semibold text-[#64FFDA]">
+            {searching ? 'Searching places…' : 'Suggestions'}
+          </div>
+          {searchError ? (
+            <p className="text-xs text-red-300 py-2">{searchError}</p>
+          ) : !searching && suggestions.length === 0 ? (
+            <p className="text-xs text-[#8892B0] py-2">
+              No matching places found. Try a different spelling or tap the map below.
+            </p>
+          ) : (
+            suggestions.map((s) => (
+              <button
+                key={s.placeId}
+                type="button"
+                onClick={() =>
+                  selectPlace({
+                    label: s.mainText,
+                    point: { placeId: s.placeId },
+                  })
+                }
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-[#0A192F] flex items-center gap-3 text-left text-sm text-[#E6F1FF] cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#64FFDA] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{s.mainText}</div>
+                  {s.secondaryText && (
+                    <div className="text-xs text-[#8892B0] truncate">{s.secondaryText}</div>
+                  )}
+                </div>
+              </button>
+            ))
+          )}
+        </Card>
       )}
 
       {recents.length > 0 && (
@@ -178,24 +186,7 @@ function SearchContent() {
               className="w-full min-h-[44px] px-3 rounded-xl hover:bg-[#0A192F] flex items-center gap-3 text-left text-sm text-[#E6F1FF] cursor-pointer"
             >
               <Clock className="w-4 h-4 text-[#8892B0] shrink-0" />
-              <span>{place.label}</span>
-            </button>
-          ))}
-        </Card>
-      )}
-
-      {filteredPresets.length > 0 && (
-        <Card className="space-y-2">
-          <div className="text-xs font-semibold text-[#8892B0]">Quick cities</div>
-          {filteredPresets.map((place) => (
-            <button
-              key={place.label}
-              type="button"
-              onClick={() => selectPlace(place)}
-              className="w-full min-h-[44px] px-3 rounded-xl hover:bg-[#0A192F] flex items-center gap-3 text-left text-sm text-[#E6F1FF] cursor-pointer"
-            >
-              <MapPin className="w-4 h-4 text-[#64FFDA] shrink-0" />
-              <span>{place.label}</span>
+              <span className="truncate">{place.label}</span>
             </button>
           ))}
         </Card>
@@ -203,7 +194,12 @@ function SearchContent() {
 
       <div className="space-y-2">
         <div className="text-xs font-semibold text-[#8892B0]">Or tap map to pick exact point</div>
-        <SafeMap className="h-56 w-full" onMapClick={handleMapPick} />
+        <SafeMap
+          className="h-56 w-full"
+          center={origin?.point?.lat ? origin.point : undefined}
+          zoom={origin?.point?.lat ? 13 : 7}
+          onMapClick={handleMapPick}
+        />
       </div>
     </main>
   );

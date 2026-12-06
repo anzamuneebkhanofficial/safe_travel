@@ -43,6 +43,7 @@ export default function PlanPage() {
     avoid,
     consider,
     setOrigin,
+    setDestination,
     setVehicle,
     setMode,
     removeStop,
@@ -72,11 +73,16 @@ export default function PlanPage() {
     },
   });
 
-  async function handleUseCurrentLocation() {
+  async function handleUseCurrentLocation(target = 'origin') {
     const result = await locate();
     if (result) {
-      setOrigin({ label: result.label, point: result.point });
-      toast.success('Location detected!');
+      if (target === 'destination') {
+        setDestination({ label: result.label, point: result.point });
+        toast.success('Current location set as destination!');
+      } else {
+        setOrigin({ label: result.label, point: result.point });
+        toast.success('Current location set as start!');
+      }
     }
   }
 
@@ -167,9 +173,9 @@ export default function PlanPage() {
             </Link>
             <Button
               variant="secondary"
-              onClick={handleUseCurrentLocation}
+              onClick={() => handleUseCurrentLocation('origin')}
               disabled={locating}
-              aria-label="Use current GPS location"
+              aria-label="Use current GPS location for start"
             >
               <Navigation className="w-4 h-4 text-[#64FFDA]" />
               {locating ? 'Locating…' : 'GPS'}
@@ -209,15 +215,26 @@ export default function PlanPage() {
             </div>
           ))}
 
-          <Link
-            href="/search?target=destination"
-            className="w-full min-h-[48px] px-4 rounded-xl bg-[#0A192F] border border-[#8892B0]/25 flex items-center gap-3 text-sm"
-          >
-            <MapPin className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className={`truncate ${destination ? 'text-[#E6F1FF]' : 'text-[#8892B0]'}`}>
-              {destination ? destination.label : 'Choose destination'}
-            </span>
-          </Link>
+          <div className="flex items-center justify-between gap-2">
+            <Link
+              href="/search?target=destination"
+              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#0A192F] border border-[#8892B0]/25 flex items-center gap-3 text-sm min-w-0"
+            >
+              <MapPin className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className={`truncate ${destination ? 'text-[#E6F1FF]' : 'text-[#8892B0]'}`}>
+                {destination ? destination.label : 'Choose destination'}
+              </span>
+            </Link>
+            <Button
+              variant="secondary"
+              onClick={() => handleUseCurrentLocation('destination')}
+              disabled={locating}
+              aria-label="Use current GPS location for destination"
+            >
+              <Navigation className="w-4 h-4 text-amber-300" />
+              GPS
+            </Button>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             {stops.length < 10 && (

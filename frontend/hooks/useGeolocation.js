@@ -1,20 +1,18 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { apiRequest } from '../services/apiClient';
 
 async function reverseGeocode(lat, lng) {
-  const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY;
-  if (!key) return `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
   try {
-    const res = await fetch(
-      `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(key)}`
-    );
-    const json = await res.json();
-    const first = json.results?.[0]?.formatted_address;
-    return first || `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+    const res = await apiRequest(`/places/reverse?lat=${lat}&lng=${lng}`, {
+      timeoutMs: 5000,
+    });
+    if (res?.label) return res.label;
   } catch {
-    return `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+    // Fallback below
   }
+  return `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 }
 
 function getPositionPromise(options) {
@@ -40,15 +38,13 @@ export function useGeolocation() {
     try {
       let pos;
       try {
-        // Stage 1: High accuracy (best for phones)
         pos = await getPositionPromise({
           enableHighAccuracy: true,
-          timeout: 4500,
-          maximumAge: 60000,
+          timeout: 5000,
+          maximumAge: 30000,
         });
       } catch (firstErr) {
-        if (firstErr.code === firstErr.PERMISSION_DENIED) throw firstErr;
-        // Stage 2: Network/Wi-Fi fallback (reliable on laptops/desktops)
+        if (firstErr.code === 1) throw firstErr;
         pos = await getPositionPromise({
           enableHighAccuracy: false,
           timeout: 9000,
@@ -66,7 +62,7 @@ export function useGeolocation() {
       if (err.code === 1) {
         setError('Location permission denied. Allow location in browser settings or pick on the map.');
       } else {
-        setError('Could not detect location automatically on this device. Search or tap the map to set start.');
+        setError('Could not detect location automatically. Search or tap the map to pick.');
       }
       return null;
     }

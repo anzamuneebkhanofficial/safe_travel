@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
 import { MapPin } from 'lucide-react';
 
@@ -40,9 +40,18 @@ export function decodePolyline(encoded) {
   return poly;
 }
 
-function MapOverlays({ routes = [], selectedIndex = 0, markers = [], vehiclePos = null }) {
+function MapOverlays({
+  routes = [],
+  selectedIndex = 0,
+  markers = [],
+  vehiclePos = null,
+  navigationMode = false,
+  followCamera = true,
+}) {
   const map = useMap();
+  const hasFittedRef = useRef(false);
 
+  // Draw route polylines & crisp pixel-sized markers
   useEffect(() => {
     if (!map || typeof window === 'undefined' || !window.google?.maps) return;
 
@@ -50,7 +59,6 @@ function MapOverlays({ routes = [], selectedIndex = 0, markers = [], vehiclePos 
     const bounds = new window.google.maps.LatLngBounds();
     let hasPoints = false;
 
-    // Draw alternative routes first, then selected route on top
     const ordered = [...routes].sort((a, b) =>
       a.index === selectedIndex ? 1 : b.index === selectedIndex ? -1 : 0
     );
@@ -79,49 +87,75 @@ function MapOverlays({ routes = [], selectedIndex = 0, markers = [], vehiclePos 
       }
     }
 
-    // Draw clean circle/pin markers (avoids deprecated google.maps.Marker warning)
-    const overlays = [];
+    // Crisp pixel-sized markers (never huge km-wide blobs)
+    const mapMarkers = [];
     markers.forEach((m) => {
       if (typeof m.lat !== 'number' || typeof m.lng !== 'number') return;
       bounds.extend({ lat: m.lat, lng: m.lng });
       hasPoints = true;
 
-      const circle = new window.google.maps.Circle({
-        center: { lat: m.lat, lng: m.lng },
-        radius: 1800,
-        strokeColor: m.color || '#64FFDA',
-        strokeOpacity: 1,
-        strokeWeight: 3,
-        fillColor: m.color || '#64FFDA',
-        fillOpacity: 0.35,
+      const pin = new window.google.maps.Marker({
+        position: { lat: m.lat, lng: m.lng },
         map,
+        title: m.label || '',
+        icon: {
+          path: window.google.maps.SymbolPath.CIRCLE,
+          scale: 8,
+          fillColor: m.color || '#64FFDA',
+          fillOpacity: 1,
+          strokeColor: '#0A192F',
+          strokeWeight: 3,
+        },
+        zIndex: 15,
       });
-      overlays.push(circle);
+      mapMarkers.push(pin);
     });
 
-    if (vehiclePos && typeof vehiclePos.lat === 'number') {
-      const carDot = new window.google.maps.Circle({
-        center: vehiclePos,
-        radius: 600,
-        strokeColor: '#0A192F',
-        strokeOpacity: 1,
-        strokeWeight: 3,
-        fillColor: '#64FFDA',
-        fillOpacity: 1,
-        zIndex: 20,
-        map,
-      });
-      overlays.push(carDot);
-      map.panTo(vehiclePos);
-    } else if (hasPoints) {
+    if (!navigationMode && hasPoints && !hasFittedRef.current) {
       map.fitBounds(bounds, 48);
+      hasFittedRef.current = true;
     }
 
     return () => {
       polylines.forEach((p) => p.setMap(null));
-      overlays.forEach((o) => o.setMap(null));
+      mapMarkers.forEach((mk) => mk.setMap(null));
     };
-  }, [map, routes, selectedIndex, markers, vehiclePos]);
+  }, [map, routes, selectedIndex, markers, navigationMode]);
+
+  // Live vehicle / rider puck & street-level navigation camera
+  useEffect(() => {
+    if (!map || typeof window === 'undefined' || !window.google?.maps || !vehiclePos) return;
+    if (typeof vehiclePos.lat !== 'number' || typeof vehiclePos.lng !== 'number') return;
+
+    const riderMarker = new window.google.maps.Marker({
+      position: vehiclePos,
+      map,
+      zIndex: 30,
+      icon: {
+        path:
+          typeof vehiclePos.heading === 'number'
+            ? window.google.maps.SymbolPath.FORWARD_CLOSED_ARROW
+            : window.google.maps.SymbolPath.CIRCLE,
+        scale: typeof vehiclePos.heading === 'number' ? 6 : 9,
+        rotation: vehiclePos.heading || 0,
+        fillColor: '#64FFDA',
+        fillOpacity: 1,
+        strokeColor: '#0A192F',
+        strokeWeight: 2.5,
+      },
+    });
+
+    if (navigationMode && followCamera) {
+      map.panTo(vehiclePos);
+      if ((map.getZoom() || 0) < 15) {
+        map.setZoom(17);
+      }
+    }
+
+    return () => {
+      riderMarker.setMap(null);
+    };
+  }, [map, vehiclePos, navigationMode, followCamera]);
 
   return null;
 }
@@ -133,6 +167,9 @@ export function SafeMap({
   selectedIndex = 0,
   markers = [],
   vehiclePos = null,
+  navigationMode = false,
+  followCamera = true,
+  onUserPan,
   onMapClick,
   className = '',
 }) {
@@ -158,12 +195,13 @@ export function SafeMap({
     <div className={`overflow-hidden rounded-[24px] border border-[#8892B0]/20 ${className}`}>
       <APIProvider apiKey={apiKey}>
         <Map
-          defaultCenter={center}
-          defaultZoom={zoom}
+          defaultCenter={vehiclePos || center}
+          defaultZoom={navigationMode ? 17 : zoom}
           mapId={mapId || undefined}
           colorScheme="DARK"
           disableDefaultUI
           gestureHandling="greedy"
+          onDragstart={() => onUserPan?.()}
           onClick={(e) => {
             if (onMapClick && e.detail?.latLng) {
               onMapClick(e.detail.latLng);
@@ -175,6 +213,8 @@ export function SafeMap({
             selectedIndex={selectedIndex}
             markers={markers}
             vehiclePos={vehiclePos}
+            navigationMode={navigationMode}
+            followCamera={followCamera}
           />
         </Map>
       </APIProvider>
