@@ -140,19 +140,3 @@ cd backend; npm test
 # Frontend production build
 cd frontend; npm run build
 ```
-
----
-
-## Deploying to Vercel (Free Tier — 2 Projects)
-
-1. **Host PostgreSQL**: Create a free database on **Neon** or **Supabase**, run `npm run migrate` and `npm run seed` against its `DATABASE_URL` (with `DATABASE_SSL=true`).
-2. **Deploy Backend Project**:
-   - Import the GitHub repo in Vercel → Set **Root Directory** to `backend`.
-   - Add all `backend/.env` variables (`NODE_ENV=production`, `DATABASE_SSL=true`, `FRONTEND_URL=https://your-frontend.vercel.app`, etc.).
-   - Deploy (`backend/vercel.json` routes traffic to `backend/api/index.js`).
-3. **Deploy Frontend Project**:
-   - Import the same GitHub repo in Vercel → Set **Root Directory** to `frontend`.
-   - Set `API_ORIGIN=https://your-backend.vercel.app` and your `NEXT_PUBLIC_GOOGLE_MAPS_*` variables.
-4. **Update Google Cloud Console**:
-   - Add `https://your-frontend.vercel.app/*` to your Browser Key's HTTP referrer restrictions.
-   - Keep your Server Key restricted by APIs (not by IP, since Vercel IPs are dynamic).
