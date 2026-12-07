@@ -21,7 +21,7 @@ export const routesRequestSchema = z.object({
   origin: pointSchema,
   destination: pointSchema,
   stops: z.array(stopSchema).max(10).default([]),
-  vehicle: z.enum(['car', 'motorcycle']).default('car'),
+  vehicle: z.enum(['car', 'motorcycle', 'walking']).default('car'),
   departureTime: z.string().default('now'),
   mode: z.enum(['fastest', 'shortest', 'safest', 'balanced']).default('balanced'),
   avoid: z

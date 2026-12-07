@@ -78,19 +78,28 @@ export async function computeGoogleRoutes({
     ];
   }
 
+  const isWalking = vehicle === 'walking';
+  const travelMode =
+    isWalking ? 'WALK' : vehicle === 'motorcycle' ? 'TWO_WHEELER' : 'DRIVE';
+
   const body = {
     origin: toWaypoint(origin),
     destination: toWaypoint(destination),
     intermediates: stops.map((s) => toWaypoint(s.point)),
-    travelMode: vehicle === 'motorcycle' ? 'TWO_WHEELER' : 'DRIVE',
-    routingPreference: 'TRAFFIC_AWARE',
+    travelMode,
     computeAlternativeRoutes: stops.length === 0,
-    routeModifiers: {
-      avoidTolls: Boolean(avoid.tolls),
-      avoidHighways: Boolean(avoid.highways),
-      avoidFerries: avoid.ferries !== false,
-    },
-    ...(departureTime && departureTime !== 'now' ? { departureTime } : {}),
+    ...(!isWalking
+      ? {
+          routingPreference: 'TRAFFIC_AWARE',
+          extraComputations: ['TRAFFIC_ON_POLYLINE'],
+          routeModifiers: {
+            avoidTolls: Boolean(avoid.tolls),
+            avoidHighways: Boolean(avoid.highways),
+            avoidFerries: avoid.ferries !== false,
+          },
+          ...(departureTime && departureTime !== 'now' ? { departureTime } : {}),
+        }
+      : {}),
   };
 
   const res = await fetchWithRetry(
@@ -101,7 +110,7 @@ export async function computeGoogleRoutes({
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': env.googleMapsServerKey,
         'X-Goog-FieldMask':
-          'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description,routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.startLocation',
+          'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description,routes.travelAdvisory.speedReadingIntervals,routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.startLocation,routes.legs.steps.endLocation',
       },
       body: JSON.stringify(body),
     }
@@ -123,10 +132,13 @@ export async function computeGoogleRoutes({
     const steps = (r.legs || []).flatMap((leg) =>
       (leg.steps || []).map((st) => ({
         instruction: st.navigationInstruction?.instructions || 'Continue',
+        maneuver: st.navigationInstruction?.maneuver || 'STRAIGHT',
         distanceMeters: st.distanceMeters || 0,
         durationSec: Number(String(st.staticDuration || '0s').replace('s', '')) || 0,
         lat: st.startLocation?.latLng?.latitude,
         lng: st.startLocation?.latLng?.longitude,
+        endLat: st.endLocation?.latLng?.latitude,
+        endLng: st.endLocation?.latLng?.longitude,
       }))
     );
 
@@ -140,6 +152,7 @@ export async function computeGoogleRoutes({
       durationSec,
       staticDurationSec,
       polyline: r.polyline?.encodedPolyline || null,
+      speedReadingIntervals: r.travelAdvisory?.speedReadingIntervals || [],
       samplePoints,
       steps,
     };

@@ -46,6 +46,8 @@ export const useTripStore = create(
 
       setOrigin: (origin) => set({ origin }),
       setDestination: (destination) => set({ destination }),
+      swapEndpoints: () =>
+        set((s) => ({ origin: s.destination, destination: s.origin, routesResult: null })),
       setVehicle: (vehicle) => set({ vehicle }),
       setMode: (mode) => set({ mode }),
       setAvoid: (avoid) => set((s) => ({ avoid: { ...s.avoid, ...avoid } })),

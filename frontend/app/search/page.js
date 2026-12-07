@@ -29,7 +29,9 @@ function SearchContent() {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [resolvingId, setResolvingId] = useState(null);
   const [searchError, setSearchError] = useState(null);
+  const [sessionToken] = useState(() => crypto.randomUUID());
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -48,6 +50,7 @@ function SearchContent() {
           method: 'POST',
           body: {
             query: trimmed,
+            sessionToken,
             ...(origin?.point?.lat ? { lat: origin.point.lat, lng: origin.point.lng } : {}),
           },
           signal: controller.signal,
@@ -67,7 +70,7 @@ function SearchContent() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [query, origin?.point?.lat, origin?.point?.lng]);
+  }, [query, sessionToken, origin?.point?.lat, origin?.point?.lng]);
 
   function selectPlace(place) {
     addRecent(place);
@@ -75,6 +78,28 @@ function SearchContent() {
     else if (target === 'stop') addStop({ ...place, stayMin: 15 });
     else setDestination(place);
     router.push('/plan');
+  }
+
+  async function handleSelectSuggestion(s) {
+    setResolvingId(s.placeId);
+    try {
+      const details = await apiRequest(`/places/${encodeURIComponent(s.placeId)}`, {
+        timeoutMs: 5000,
+      });
+      selectPlace({
+        label: s.mainText,
+        point: {
+          placeId: s.placeId,
+          ...(typeof details?.lat === 'number' && typeof details?.lng === 'number'
+            ? { lat: details.lat, lng: details.lng }
+            : {}),
+        },
+      });
+    } catch {
+      selectPlace({ label: s.mainText, point: { placeId: s.placeId } });
+    } finally {
+      setResolvingId(null);
+    }
   }
 
   async function handleUseGps() {
@@ -145,13 +170,9 @@ function SearchContent() {
               <button
                 key={s.placeId}
                 type="button"
-                onClick={() =>
-                  selectPlace({
-                    label: s.mainText,
-                    point: { placeId: s.placeId },
-                  })
-                }
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-[#0A192F] flex items-center gap-3 text-left text-sm text-[#E6F1FF] cursor-pointer"
+                disabled={resolvingId === s.placeId}
+                onClick={() => handleSelectSuggestion(s)}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl hover:bg-[#0A192F] flex items-center gap-3 text-left text-sm text-[#E6F1FF] cursor-pointer disabled:opacity-60"
               >
                 <MapPin className="w-4 h-4 text-[#64FFDA] shrink-0" />
                 <div className="min-w-0">

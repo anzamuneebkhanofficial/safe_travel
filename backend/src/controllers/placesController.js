@@ -232,8 +232,11 @@ export async function postAutocomplete(req, res, next) {
         query: z.string().min(2).max(120),
         lat: z.number().min(-90).max(90).optional(),
         lng: z.number().min(-180).max(180).optional(),
+        sessionToken: z.string().max(128).optional(),
       })
       .parse(req.body);
+
+    await consumeDailyQuota('places');
 
     if (!env.googleMapsServerKey) {
       return sendSuccess(res, { suggestions: [], simulated: true });
@@ -242,6 +245,7 @@ export async function postAutocomplete(req, res, next) {
     const body = {
       input: input.query,
       includedRegionCodes: ['pk'],
+      ...(input.sessionToken ? { sessionToken: input.sessionToken } : {}),
       ...(typeof input.lat === 'number' && typeof input.lng === 'number'
         ? {
             locationBias: {

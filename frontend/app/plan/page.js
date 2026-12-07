@@ -11,6 +11,8 @@ import {
   SlidersHorizontal,
   Car,
   Bike,
+  Footprints,
+  ArrowUpDown,
   Info,
   ArrowRight,
   AlertTriangle,
@@ -44,6 +46,7 @@ export default function PlanPage() {
     consider,
     setOrigin,
     setDestination,
+    swapEndpoints,
     setVehicle,
     setMode,
     removeStop,
@@ -227,6 +230,14 @@ export default function PlanPage() {
             </Link>
             <Button
               variant="secondary"
+              onClick={swapEndpoints}
+              aria-label="Swap start and destination"
+              title="Swap start and destination"
+            >
+              <ArrowUpDown className="w-4 h-4 text-[#8892B0]" />
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() => handleUseCurrentLocation('destination')}
               disabled={locating}
               aria-label="Use current GPS location for destination"
@@ -260,8 +271,8 @@ export default function PlanPage() {
 
         <Card className="space-y-4">
           <div>
-            <div className="text-xs font-semibold text-[#8892B0] mb-2">Vehicle</div>
-            <div className="flex gap-2">
+            <div className="text-xs font-semibold text-[#8892B0] mb-2">Travel mode</div>
+            <div className="flex flex-wrap gap-2">
               <Chip active={vehicle === 'car'} onClick={() => setVehicle('car')}>
                 <span className="inline-flex items-center gap-1.5">
                   <Car className="w-4 h-4" /> Car
@@ -270,6 +281,11 @@ export default function PlanPage() {
               <Chip active={vehicle === 'motorcycle'} onClick={() => setVehicle('motorcycle')}>
                 <span className="inline-flex items-center gap-1.5">
                   <Bike className="w-4 h-4" /> Motorcycle
+                </span>
+              </Chip>
+              <Chip active={vehicle === 'walking'} onClick={() => setVehicle('walking')}>
+                <span className="inline-flex items-center gap-1.5">
+                  <Footprints className="w-4 h-4" /> Walking
                 </span>
               </Chip>
             </div>

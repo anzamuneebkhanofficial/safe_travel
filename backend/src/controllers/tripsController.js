@@ -16,7 +16,7 @@ const stopInputSchema = z.object({
 
 const tripInputSchema = z.object({
   title: z.string().min(1).max(120),
-  vehicle: z.enum(['car', 'motorcycle']).default('car'),
+  vehicle: z.enum(['car', 'motorcycle', 'walking']).default('car'),
   departureAt: z.string().datetime().optional(),
   preferences: z.record(z.any()).default({}),
   stops: z.array(stopInputSchema).min(2).max(12),

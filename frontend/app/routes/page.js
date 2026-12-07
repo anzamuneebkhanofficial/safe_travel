@@ -114,9 +114,9 @@ export default function RoutesPage() {
   }
 
   const markers = [
-    origin?.point?.lat ? { lat: origin.point.lat, lng: origin.point.lng, color: '#64FFDA' } : null,
-    ...stops.map((s) => (s.point?.lat ? { lat: s.point.lat, lng: s.point.lng, color: '#E6F1FF' } : null)),
-    destination?.point?.lat ? { lat: destination.point.lat, lng: destination.point.lng, color: '#FBBF24' } : null,
+    origin?.point?.lat ? { lat: origin.point.lat, lng: origin.point.lng, color: '#64FFDA', badge: 'A', label: origin.label } : null,
+    ...stops.map((s, i) => (s.point?.lat ? { lat: s.point.lat, lng: s.point.lng, color: '#E6F1FF', badge: String(i + 1), label: s.label } : null)),
+    destination?.point?.lat ? { lat: destination.point.lat, lng: destination.point.lng, color: '#FBBF24', badge: 'B', label: destination.label } : null,
   ].filter(Boolean);
 
   return (
