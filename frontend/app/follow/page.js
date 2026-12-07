@@ -55,7 +55,7 @@ export default function FollowPage() {
 
   const handleRerouted = useCallback(
     (data, liveCoords) => {
-      setOrigin({ label: 'Current location', point: liveCoords });
+      setOrigin({ label: 'Current location', point: liveCoords, source: 'gps' });
       setRoutesResult(data);
     },
     [setOrigin, setRoutesResult]
@@ -63,6 +63,7 @@ export default function FollowPage() {
 
   const { position, stepIndex, gpsProgress, rerouting } = useNavigationEngine({
     route,
+    originSource: origin?.source || 'manual',
     destination,
     stops,
     vehicle,
@@ -142,12 +143,18 @@ export default function FollowPage() {
   const remainingMin = route ? Math.max(0, Math.round((route.durationSec * (1 - gpsProgress)) / 60)) : null;
   const remainingKm = route ? Math.max(0, (route.distanceMeters * (1 - gpsProgress)) / 1000).toFixed(1) : null;
 
+  const startLatLng = route?.startLocation || (origin?.point?.lat ? origin.point : null);
+  const endLatLng = route?.endLocation || (destination?.point?.lat ? destination.point : null);
+
   const endMarkers = [
+    origin?.source === 'manual' && startLatLng
+      ? { lat: startLatLng.lat, lng: startLatLng.lng, color: '#64FFDA', badge: 'A', label: origin.label }
+      : null,
     ...stops.map((s, idx) =>
       s.point?.lat ? { lat: s.point.lat, lng: s.point.lng, color: '#E6F1FF', badge: String(idx + 1) } : null
     ),
-    destination?.point?.lat
-      ? { lat: destination.point.lat, lng: destination.point.lng, color: '#FBBF24', badge: 'B', label: destination.label }
+    endLatLng
+      ? { lat: endLatLng.lat, lng: endLatLng.lng, color: '#FBBF24', badge: 'B', label: destination?.label }
       : null,
   ].filter(Boolean);
 

@@ -72,11 +72,12 @@ function SearchContent() {
     };
   }, [query, sessionToken, origin?.point?.lat, origin?.point?.lng]);
 
-  function selectPlace(place) {
-    addRecent(place);
-    if (target === 'origin') setOrigin(place);
-    else if (target === 'stop') addStop({ ...place, stayMin: 15 });
-    else setDestination(place);
+  function selectPlace(place, source = 'manual') {
+    const enriched = { ...place, source };
+    addRecent(enriched);
+    if (target === 'origin') setOrigin(enriched);
+    else if (target === 'stop') addStop({ ...enriched, stayMin: 15 });
+    else setDestination(enriched);
     router.push('/plan');
   }
 
@@ -105,7 +106,7 @@ function SearchContent() {
   async function handleUseGps() {
     const res = await locate();
     if (res) {
-      selectPlace({ label: res.label, point: res.point });
+      selectPlace({ label: res.label, point: res.point }, 'gps');
     } else {
       toast.error('Could not get GPS location.');
     }

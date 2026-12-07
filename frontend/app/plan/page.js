@@ -80,10 +80,10 @@ export default function PlanPage() {
     const result = await locate();
     if (result) {
       if (target === 'destination') {
-        setDestination({ label: result.label, point: result.point });
+        setDestination({ label: result.label, point: result.point, source: 'gps' });
         toast.success('Current location set as destination!');
       } else {
-        setOrigin({ label: result.label, point: result.point });
+        setOrigin({ label: result.label, point: result.point, source: 'gps' });
         toast.success('Current location set as start!');
       }
     }

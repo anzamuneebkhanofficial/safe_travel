@@ -113,10 +113,16 @@ export default function RoutesPage() {
     );
   }
 
+  const activeRoute =
+    rankedRoutes.find((r) => (r.index ?? 0) === selectedRouteIndex) || rankedRoutes[0];
+
+  const startCoord = activeRoute?.startLocation || (origin?.point?.lat ? origin.point : null);
+  const endCoord = activeRoute?.endLocation || (destination?.point?.lat ? destination.point : null);
+
   const markers = [
-    origin?.point?.lat ? { lat: origin.point.lat, lng: origin.point.lng, color: '#64FFDA', badge: 'A', label: origin.label } : null,
+    startCoord ? { lat: startCoord.lat, lng: startCoord.lng, color: '#64FFDA', badge: 'A', label: origin?.label } : null,
     ...stops.map((s, i) => (s.point?.lat ? { lat: s.point.lat, lng: s.point.lng, color: '#E6F1FF', badge: String(i + 1), label: s.label } : null)),
-    destination?.point?.lat ? { lat: destination.point.lat, lng: destination.point.lng, color: '#FBBF24', badge: 'B', label: destination.label } : null,
+    endCoord ? { lat: endCoord.lat, lng: endCoord.lng, color: '#FBBF24', badge: 'B', label: destination?.label } : null,
   ].filter(Boolean);
 
   return (
@@ -209,26 +215,23 @@ export default function RoutesPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <StatPill label="Risk score" value={`${route.risk}/100`} />
-                  <StatPill
-                    label="Traffic delay"
-                    value={route.delaySec > 60 ? `+${Math.round(route.delaySec / 60)}m` : 'None'}
-                  />
-                  <StatPill label="Warnings" value={String(route.warnings?.length || 0)} />
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#8892B0]">
+                  <span className="px-2.5 py-1 rounded-full bg-[#0A192F]/80 text-[#E6F1FF]">
+                    Risk {route.risk}/100
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-[#0A192F]/80">
+                    {route.delaySec > 60 ? `+${Math.round(route.delaySec / 60)}m delay` : 'No delay'}
+                  </span>
+                  {route.warnings?.[0] && (
+                    <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-200 truncate max-w-full">
+                      {route.warnings[0].title}
+                    </span>
+                  )}
                 </div>
 
-                {route.warnings?.slice(0, 2).map((w, wIdx) => (
-                  <WarningBanner
-                    key={wIdx}
-                    severity={w.severity}
-                    title={w.title}
-                    source={w.source || 'Weather & Advisories'}
-                  />
-                ))}
-
-                <div className="flex gap-2 pt-1">
+                <div className="flex gap-2">
                   <Button
+                    variant="secondary"
                     className="flex-1"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -236,8 +239,18 @@ export default function RoutesPage() {
                       router.push(`/routes/${route.index ?? idx}`);
                     }}
                   >
+                    Details
+                  </Button>
+                  <Button
+                    className="flex-1"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedRouteIndex(route.index ?? idx);
+                      router.push('/follow');
+                    }}
+                  >
                     <RouteIcon className="w-4 h-4" />
-                    Details &amp; Start
+                    Start
                   </Button>
                 </div>
               </Card>

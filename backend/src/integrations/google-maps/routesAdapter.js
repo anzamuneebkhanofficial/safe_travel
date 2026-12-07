@@ -87,6 +87,7 @@ export async function computeGoogleRoutes({
     destination: toWaypoint(destination),
     intermediates: stops.map((s) => toWaypoint(s.point)),
     travelMode,
+    polylineQuality: 'HIGH_QUALITY',
     computeAlternativeRoutes: stops.length === 0,
     ...(!isWalking
       ? {
@@ -144,6 +145,8 @@ export async function computeGoogleRoutes({
 
     const stepCoords = steps.filter((s) => typeof s.lat === 'number' && typeof s.lng === 'number');
     const samplePoints = sampleEvenly(stepCoords, 12);
+    const firstStep = steps[0];
+    const lastStep = steps[steps.length - 1];
 
     return {
       index,
@@ -153,6 +156,14 @@ export async function computeGoogleRoutes({
       staticDurationSec,
       polyline: r.polyline?.encodedPolyline || null,
       speedReadingIntervals: r.travelAdvisory?.speedReadingIntervals || [],
+      startLocation:
+        typeof firstStep?.lat === 'number' && typeof firstStep?.lng === 'number'
+          ? { lat: firstStep.lat, lng: firstStep.lng }
+          : null,
+      endLocation:
+        typeof lastStep?.endLat === 'number' && typeof lastStep?.endLng === 'number'
+          ? { lat: lastStep.endLat, lng: lastStep.lng }
+          : null,
       samplePoints,
       steps,
     };

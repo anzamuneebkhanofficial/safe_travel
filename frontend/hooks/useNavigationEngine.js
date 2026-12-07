@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { apiRequest } from '../services/apiClient';
 import { decodePolyline } from '../components/map/SafeMap';
@@ -40,6 +40,7 @@ export function speakAlert(text, muted) {
 
 export function useNavigationEngine({
   route,
+  originSource = 'manual',
   destination,
   stops,
   vehicle,
@@ -62,14 +63,38 @@ export function useNavigationEngine({
   const lastRerouteAtRef = useRef(0);
   const rerouteAbortRef = useRef(null);
   const simIndexRef = useRef(0);
+  const hasJoinedRouteRef = useRef(originSource === 'gps');
 
-  const pathPoints = route?.polyline
-    ? decodePolyline(route.polyline)
-    : route?.samplePoints || [];
+  const pathPoints = useMemo(() => {
+    if (!route) return [];
+    return route.polyline ? decodePolyline(route.polyline) : route.samplePoints || [];
+  }, [route]);
 
-  // Initialize starting position & heading when route loads
+  // Keep latest values in refs so watchPosition never restarts on state changes
+  const stateRef = useRef({});
+  stateRef.current = {
+    route,
+    pathPoints,
+    stepIndex,
+    rerouting,
+    muted,
+    originSource,
+    destination,
+    stops,
+    vehicle,
+    mode,
+    avoid,
+    consider,
+    onRerouted,
+  };
+
   useEffect(() => {
-    if (pathPoints.length >= 2 && !position) {
+    hasJoinedRouteRef.current = originSource === 'gps';
+  }, [originSource, route?.polyline]);
+
+  // Initialize starting position & heading when route loads (only if no GPS fix yet)
+  useEffect(() => {
+    if (pathPoints.length >= 2 && !lastPosRef.current) {
       const h = computeBearing(
         pathPoints[0].lat,
         pathPoints[0].lng,
@@ -77,28 +102,44 @@ export function useNavigationEngine({
         pathPoints[1].lng
       );
       lastHeadingRef.current = h;
-      setPosition({ lat: pathPoints[0].lat, lng: pathPoints[0].lng, heading: h });
+      setPosition({ lat: pathPoints[0].lat, lng: pathPoints[0].lng, heading: h, accuracy: null });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route?.polyline]);
+  }, [pathPoints]);
 
-  // Real-time mobile GPS tracking + road snapping + step progression + in-place rerouting
+  // Single stable GPS watcher (no tear-down on stepIndex or rerouting changes)
   useEffect(() => {
     if (paused || simulating || !navigator.geolocation) return;
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const s = stateRef.current;
         const { latitude: lat, longitude: lng, accuracy, heading, speed } = pos.coords;
 
-        // Discard very coarse fixes once we already have a position
-        if (lastPosRef.current && accuracy > 120) return;
+        // Ignore coarse cell-tower jumps once we have a valid fix
+        if (lastPosRef.current && accuracy > 100) return;
 
-        // Compute stable heading (never drops to undefined on slow/stop)
+        // Ignore tiny jitter (< 2m) when stationary so marker never jitters
+        if (lastPosRef.current) {
+          const movedSinceLast = haversineMeters(
+            lastPosRef.current.lat,
+            lastPosRef.current.lng,
+            lat,
+            lng
+          );
+          if (movedSinceLast < 2 && (typeof speed !== 'number' || speed < 0.5)) {
+            setPosition((prev) =>
+              prev ? { ...prev, accuracy } : { lat, lng, heading: lastHeadingRef.current, accuracy }
+            );
+            return;
+          }
+        }
+
+        // Stable heading: prefer GPS heading when moving, else compute from movement, else retain
         let resolvedHeading = lastHeadingRef.current;
         if (
           typeof heading === 'number' &&
           !Number.isNaN(heading) &&
-          (typeof speed !== 'number' || speed > 1.2)
+          (typeof speed !== 'number' || speed > 1.5)
         ) {
           resolvedHeading = heading;
         } else if (lastPosRef.current) {
@@ -120,42 +161,47 @@ export function useNavigationEngine({
         lastHeadingRef.current = resolvedHeading;
         lastPosRef.current = { lat, lng };
 
-        // Snap to route polyline when within 25m
         let displayLat = lat;
         let displayLng = lng;
+        const pts = s.pathPoints;
 
-        if (pathPoints.length > 1) {
+        if (pts.length > 1) {
           let bestIdx = 0;
           let bestDist = Infinity;
-          for (let i = 0; i < pathPoints.length; i++) {
-            const d = haversineMeters(lat, lng, pathPoints[i].lat, pathPoints[i].lng);
+          for (let i = 0; i < pts.length; i++) {
+            const d = haversineMeters(lat, lng, pts[i].lat, pts[i].lng);
             if (d < bestDist) {
               bestDist = d;
               bestIdx = i;
             }
           }
 
-          if (bestDist <= 25) {
-            displayLat = pathPoints[bestIdx].lat;
-            displayLng = pathPoints[bestIdx].lng;
+          if (bestDist <= 50) {
+            hasJoinedRouteRef.current = true;
           }
 
-          setGpsProgress(bestIdx / (pathPoints.length - 1));
+          // Snap visual indicator to road only when within 25m of active route
+          if (bestDist <= 25) {
+            displayLat = pts[bestIdx].lat;
+            displayLng = pts[bestIdx].lng;
+          }
 
-          // Off-route detection (> 50m for 3 consecutive valid fixes, 15s cooldown)
-          if (accuracy <= 80 && destination?.point) {
-            if (bestDist > 50) {
+          setGpsProgress(bestIdx / (pts.length - 1));
+
+          // Automatic reroute ONLY if user started from GPS or already joined the manual route
+          if (hasJoinedRouteRef.current && accuracy <= 80 && s.destination?.point) {
+            if (bestDist > 55) {
               offRouteCountRef.current += 1;
               const now = Date.now();
               if (
                 offRouteCountRef.current >= 3 &&
-                !rerouting &&
+                !s.rerouting &&
                 now - lastRerouteAtRef.current > 15000
               ) {
                 offRouteCountRef.current = 0;
                 lastRerouteAtRef.current = now;
                 setRerouting(true);
-                speakAlert('Off route. Recalculating.', muted);
+                speakAlert('Off route. Recalculating.', s.muted);
                 toast.info('Off route detected — recalculating…');
 
                 rerouteAbortRef.current?.abort();
@@ -167,21 +213,21 @@ export function useNavigationEngine({
                   timeoutMs: 15000,
                   body: {
                     origin: { lat, lng },
-                    destination: destination.point,
-                    stops: (stops || []).map((s) => ({
-                      point: s.point,
-                      stayMin: s.stayMin,
-                      optional: s.optional,
+                    destination: s.destination.point,
+                    stops: (s.stops || []).map((st) => ({
+                      point: st.point,
+                      stayMin: st.stayMin,
+                      optional: st.optional,
                     })),
-                    vehicle,
+                    vehicle: s.vehicle,
                     departureTime: 'now',
-                    mode,
-                    avoid,
-                    consider,
+                    mode: s.mode,
+                    avoid: s.avoid,
+                    consider: s.consider,
                   },
                 })
                   .then((data) => {
-                    onRerouted(data, { lat, lng });
+                    s.onRerouted(data, { lat, lng });
                     setStepIndex(0);
                     setGpsProgress(0);
                     toast.success('Route updated!');
@@ -201,19 +247,25 @@ export function useNavigationEngine({
           }
         }
 
-        setPosition({ lat: displayLat, lng: displayLng, heading: resolvedHeading });
+        setPosition({
+          lat: displayLat,
+          lng: displayLng,
+          heading: resolvedHeading,
+          accuracy,
+        });
 
-        // Step advancement using step endLocation (or next step startLocation)
-        const steps = route?.steps || [];
-        const currentStep = steps[stepIndex];
-        const targetLat = currentStep?.endLat ?? steps[stepIndex + 1]?.lat;
-        const targetLng = currentStep?.endLng ?? steps[stepIndex + 1]?.lng;
+        // Step progression using endLocation (or next step startLocation)
+        const steps = s.route?.steps || [];
+        const curIdx = s.stepIndex;
+        const currentStep = steps[curIdx];
+        const targetLat = currentStep?.endLat ?? steps[curIdx + 1]?.lat;
+        const targetLng = currentStep?.endLng ?? steps[curIdx + 1]?.lng;
         if (typeof targetLat === 'number' && typeof targetLng === 'number') {
           const distToTurn = haversineMeters(lat, lng, targetLat, targetLng);
-          if (distToTurn <= 35 && stepIndex < steps.length - 1) {
-            const nextIdx = stepIndex + 1;
+          if (distToTurn <= 35 && curIdx < steps.length - 1) {
+            const nextIdx = curIdx + 1;
             setStepIndex(nextIdx);
-            speakAlert(steps[nextIdx]?.instruction || 'Next turn ahead', muted);
+            speakAlert(steps[nextIdx]?.instruction || 'Next turn ahead', s.muted);
           }
         }
       },
@@ -225,24 +277,9 @@ export function useNavigationEngine({
       navigator.geolocation.clearWatch(watchId);
       rerouteAbortRef.current?.abort();
     };
-  }, [
-    paused,
-    simulating,
-    route,
-    stepIndex,
-    pathPoints,
-    destination,
-    stops,
-    vehicle,
-    mode,
-    avoid,
-    consider,
-    muted,
-    rerouting,
-    onRerouted,
-  ]);
+  }, [paused, simulating]);
 
-  // Laptop-friendly Drive Simulator with realistic heading
+  // Laptop-friendly Drive Simulator
   useEffect(() => {
     if (!simulating || paused || pathPoints.length < 2) return;
     const interval = setInterval(() => {
@@ -261,7 +298,7 @@ export function useNavigationEngine({
           : lastHeadingRef.current;
       lastHeadingRef.current = h;
 
-      setPosition({ lat: p2.lat, lng: p2.lng, heading: h });
+      setPosition({ lat: p2.lat, lng: p2.lng, heading: h, accuracy: 10 });
       const progress = next / (pathPoints.length - 1);
       setGpsProgress(progress);
 
